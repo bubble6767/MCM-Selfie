@@ -1,6 +1,8 @@
 from pathlib import Path
 import pandas as pd
 import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
+
 #从excel表格中得到原始数据
 ROOT = Path.cwd()
 OUT = ROOT / 'output'
@@ -56,3 +58,39 @@ print(df.nlargest(5, 'Number of reported results')[
     ['Date', 'Word', 'Number of reported results']
 ])
 
+#困难模式下分数占比
+df['Date'] = pd.to_datetime(df['Date'], errors='raise')
+total = 'Number of reported results'
+hard = 'Number in hard mode'
+for col in [total, hard]:
+    df[col] = pd.to_numeric(df[col], errors='raise')
+if df[[total, hard]].isna().any().any() or (df[total] <= 0).any():
+    raise ValueError('先检查缺失值和非正分母')
+if ((df[hard] < 0) | (df[hard] > df[total])).any():
+    raise ValueError('困难模式数量应在 0 和总上报量之间')
+df = df.sort_values('Date').reset_index(drop=True)
+df['hard_share'] = df[hard] / df[total]
+print(df[['Date', total, hard, 'hard_share']].head())
+#困难模式下的分数和占比 图表
+fig, axes = plt.subplots(2, 1, figsize=(11, 7), sharex=True)
+axes[0].plot(df['Date'], df[hard], color='tab:blue')
+axes[0].set(title='Wordle: hard-mode reports and their share', ylabel='Hard-mode reports')
+axes[1].plot(df['Date'], df['hard_share'], color='tab:orange')
+axes[1].set(xlabel='Date', ylabel='Share of reported results')
+axes[1].yaxis.set_major_formatter(PercentFormatter(xmax=1))
+for ax in axes:
+    ax.grid(alpha=0.25)
+fig.autofmt_xdate()
+fig.tight_layout()
+fig.savefig(OUT / '02_hard_mode_count_and_share.png', dpi=180)
+plt.show()
+
+# 出现明显异常尖峰，核实原因
+print(df.nlargest(3, 'hard_share')[['Date', 'Word', total, hard, 'hard_share']])
+check = df.loc[
+    df['Date'].between('2022-11-27', '2022-12-03'),
+    ['Date', 'Word', total, hard, 'hard_share']
+].copy()
+print(check)
+check.to_csv(OUT / '02_peak_check.csv', index=False, encoding='utf-8-sig')
+df.to_csv(OUT / '02_data_with_share.csv', index=False, encoding='utf-8-sig')
